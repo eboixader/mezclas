@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSI Flors: Laboratorio de Materia V5</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@300;400;600;700&family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+
+    <!-- Libraries: MediaPipe & jsPDF -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            overflow: hidden;
+            background-color: #f0f9ff;
+            touch-action: none;
+            user-select: none;
+        }
+        canvas {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #video-input { display: none; }
+        
+        /* Glassmorphism UI */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+            border-radius: 1rem;
+        }
+
+        /* Animated Background */
+        .lab-bg {
+            background: linear-gradient(-45deg, #e0f2fe, #f0f9ff, #eef2ff, #f0fdf4);
+            background-size: 400% 400%;
+            animation: gradientBG 20s ease infinite;
+        }
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* Tech Font */
+        .tech-font { font-family: 'Orbitron', sans-serif; }
+
+        .input-focus:focus {
+            outline: none;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.3);
+        }
+
+        /* Scrollbar hide for mission selector */
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .mission-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .mission-card:hover {
+            transform: translateY(-5px) scale(1.02);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+    </style>
+</head>
+<body class="relative h-screen w-screen lab-bg">
+
+    <!-- Raw Video Element -->
+    <video id="video-input"></video>
+
+    <!-- Game Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 1. LOADING SCREEN -->
+    <div id="loading-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/90 backdrop-blur-md">
+        <div class="text-6xl font-bold text-blue-600 mb-2 tracking-tighter">CSI FLORS</div>
+        <div class="text-xl text-gray-500 mb-8 font-light tracking-widest uppercase">Sistema de Clasificación de Materia</div>
+        <div class="relative w-24 h-24">
+            <div class="absolute inset-0 border-4 border-blue-100 rounded-full"></div>
+            <div class="absolute inset-0 border-4 border-blue-600 rounded-full border-t-transparent animate-spin"></div>
+            <div class="absolute inset-0 flex items-center justify-center text-2xl">🧬</div>
+        </div>
+        <p class="mt-6 text-sm text-gray-400 font-mono">Calibrando sensores biométricos...</p>
+    </div>
+
+    <!-- 2. LOGIN SCREEN -->
+    <div id="login-screen" class="hidden absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div class="glass-panel p-10 max-w-md w-full text-center border-t-4 border-blue-500 transform transition-all hover:scale-105 duration-500">
+            <div class="mb-4 text-6xl">🥼</div>
+            <h2 class="text-3xl font-bold text-gray-800 mb-2">Acceso Agente</h2>
+            <p class="text-gray-500 mb-8 text-sm">Introduce tu credencial para iniciar.</p>
+            
+            <input type="text" id="player-name" placeholder="Tu Nombre" 
+                class="w-full px-6 py-4 rounded-xl bg-white/80 border-2 border-blue-100 text-lg text-center text-blue-900 placeholder-blue-300 input-focus transition-all mb-6 font-bold"
+                autocomplete="off">
+
+            <button onclick="goToCategorySelect()" 
+                class="w-full py-4 bg-gradient-to-r from-blue-600 to-blue-500 text-white font-bold rounded-xl shadow-lg hover:shadow-blue-500/30 transform hover:-translate-y-1 transition-all text-lg tracking-wide">
+                ENTRAR AL LABORATORIO
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. CATEGORY SELECT SCREEN (New!) -->
+    <div id="category-screen" class="hidden absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div class="glass-panel p-8 max-w-6xl w-full text-center h-[90vh] flex flex-col">
+            <div class="mb-6">
+                <h1 class="text-4xl font-bold text-gray-800">Selecciona tu Misión</h1>
+                <p class="text-gray-500">Agente <span id="display-player-name-cat" class="font-bold text-blue-600"></span>, ¿qué materia analizaremos hoy?</p>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 flex-1 overflow-y-auto scrollbar-hide p-2">
+                
+                <!-- Mission 1: Disoluciones -->
+                <button onclick="selectCategory('solutions')" class="mission-card bg-gradient-to-br from-cyan-50 to-white border border-cyan-200 rounded-2xl p-6 text-left relative overflow-hidden group flex flex-col">
+                    <div class="text-4xl mb-4">⚗️</div>
+                    <h3 class="text-xl font-bold text-cyan-800 mb-2 leading-tight">Disoluciones</h3>
+                    <p class="text-xs text-gray-600 mb-4 flex-1">Identifica: Solutos, Disolventes y Disoluciones.</p>
+                    <div class="mt-auto pt-4 border-t border-cyan-100">
+                        <span class="text-cyan-600 font-bold text-sm group-hover:underline">Seleccionar &rarr;</span>
+                    </div>
+                </button>
+
+                <!-- Mission 2: Elements vs Compounds -->
+                <button onclick="selectCategory('composition')" class="mission-card bg-gradient-to-br from-indigo-50 to-white border border-indigo-200 rounded-2xl p-6 text-left relative overflow-hidden group flex flex-col">
+                    <div class="text-4xl mb-4">⚛️</div>
+                    <h3 class="text-xl font-bold text-indigo-800 mb-2 leading-tight">Elementos y Compuestos</h3>
+                    <p class="text-xs text-gray-600 mb-4 flex-1">Distingue sustancias puras: Tabla periódica vs Fórmulas.</p>
+                    <div class="mt-auto pt-4 border-t border-indigo-100">
+                        <span class="text-indigo-600 font-bold text-sm group-hover:underline">Seleccionar &rarr;</span>
+                    </div>
+                </button>
+
+                <!-- Mission 3: Mixtures -->
+                <button onclick="selectCategory('mixtures')" class="mission-card bg-gradient-to-br from-orange-50 to-white border border-orange-200 rounded-2xl p-6 text-left relative overflow-hidden group flex flex-col">
+                    <div class="text-4xl mb-4">🥗</div>
+                    <h3 class="text-xl font-bold text-orange-800 mb-2 leading-tight">Mezclas</h3>
+                    <p class="text-xs text-gray-600 mb-4 flex-1">Clasifica entre Homogéneas (Disoluciones) y Heterogéneas.</p>
+                    <div class="mt-auto pt-4 border-t border-orange-100">
+                        <span class="text-orange-600 font-bold text-sm group-hover:underline">Seleccionar &rarr;</span>
+                    </div>
+                </button>
+
+                <!-- Mission 4: MASTER MODE -->
+                <button onclick="selectCategory('master')" class="mission-card bg-gray-900 text-white border border-gray-700 rounded-2xl p-6 text-left relative overflow-hidden group flex flex-col shadow-xl">
+                    <div class="text-4xl mb-4 animate-pulse">🏆</div>
+                    <h3 class="text-xl font-bold text-white mb-2 leading-tight">MODO MAESTRO</h3>
+                    <p class="text-xs text-gray-400 mb-4 flex-1">Todo mezclado. Solo para Jefes de Laboratorio y Altas Capacidades.</p>
+                    <div class="mt-auto pt-4 border-t border-gray-700">
+                        <span class="text-yellow-400 font-bold text-sm group-hover:underline">Aceptar el Reto &rarr;</span>
+                    </div>
+                    <!-- Glitter effect -->
+                    <div class="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700 transform -translate-x-full group-hover:translate-x-full"></div>
+                </button>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. DIFFICULTY SELECT SCREEN -->
+    <div id="level-screen" class="hidden absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div class="glass-panel p-8 max-w-4xl w-full text-center">
+            <button onclick="backToCategories()" class="absolute top-4 left-4 text-gray-500 hover:text-blue-600 font-bold text-sm">&larr; Volver</button>
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">Configurar Dificultad</h1>
+            <p class="text-gray-500 mb-8">Misión: <span id="selected-mission-title" class="font-bold text-blue-600">...</span></p>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <!-- Nivel 1 -->
+                <button onclick="startGame(1)" class="group relative p-8 bg-green-50 rounded-2xl border-2 border-green-200 hover:border-green-500 hover:shadow-xl transition-all text-left">
+                    <div class="text-2xl mb-2 font-bold text-green-700">🌱 Nivel Aprendiz</div>
+                    <p class="text-sm text-gray-600 mb-4">Con ayudas visuales. Los globos indican el tipo.</p>
+                    <span class="bg-green-200 text-green-800 text-xs px-2 py-1 rounded font-bold">Recomendado 1º ESO</span>
+                </button>
+
+                <!-- Nivel 2 -->
+                <button onclick="startGame(2)" class="group relative p-8 bg-purple-50 rounded-2xl border-2 border-purple-200 hover:border-purple-500 hover:shadow-xl transition-all text-left">
+                    <div class="text-2xl mb-2 font-bold text-purple-700">🚀 Nivel Experto</div>
+                    <p class="text-sm text-gray-600 mb-4">Sin ayudas. Colores aleatorios. Compuestos avanzados.</p>
+                    <span class="bg-purple-200 text-purple-800 text-xs px-2 py-1 rounded font-bold">CSI Avanzado</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. GAME HUD -->
+    <div id="game-ui" class="hidden absolute top-0 left-0 w-full p-4 flex justify-between items-start pointer-events-none z-30">
+        <!-- Target -->
+        <div class="glass-panel px-8 py-3 border-l-8 border-yellow-400 transform transition-all duration-300 shadow-lg" id="objective-panel">
+            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Objetivo Prioritario</p>
+            <div class="flex flex-col">
+                <span id="target-display" class="text-2xl md:text-3xl font-bold text-blue-700 tracking-tight drop-shadow-sm leading-none mt-1">...</span>
+            </div>
+        </div>
+
+        <!-- Timer -->
+        <div class="glass-panel px-6 py-2 flex flex-col items-center border-t-4 border-blue-400 shadow-md">
+            <span class="text-[10px] text-gray-400 font-bold tracking-widest">TIEMPO</span>
+            <span id="timer-display" class="text-3xl tech-font font-bold text-gray-700">02:00</span>
+        </div>
+
+        <!-- Stats -->
+        <div class="flex space-x-3">
+            <div class="glass-panel px-4 py-2 flex flex-col items-center border-b-4 border-green-500 min-w-[80px] shadow-md">
+                <span class="text-[10px] text-gray-400 font-bold">BIEN</span>
+                <span id="score-display" class="text-2xl tech-font font-bold text-green-600">0</span>
+            </div>
+            <div class="glass-panel px-4 py-2 flex flex-col items-center border-b-4 border-red-500 min-w-[80px] shadow-md">
+                <span class="text-[10px] text-gray-400 font-bold">MAL</span>
+                <span id="errors-display" class="text-2xl tech-font font-bold text-red-600">0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. GAME OVER SCREEN -->
+    <div id="game-over-screen" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/95 backdrop-blur-lg p-4">
+        <h2 class="text-5xl font-bold text-white mb-2 tracking-tight">Misión Finalizada</h2>
+        <p class="text-lg text-blue-200 mb-8 font-light" id="game-over-subtitle">Análisis completado</p>
+        
+        <div class="flex gap-4 mb-8 w-full max-w-lg justify-center">
+            <div class="bg-white/10 p-6 rounded-2xl border border-white/10 flex-1 text-center">
+                <div class="text-xs text-green-400 uppercase tracking-widest mb-1">Aciertos</div>
+                <div id="final-score" class="text-6xl tech-font font-bold text-white">0</div>
+            </div>
+            <div class="bg-white/10 p-6 rounded-2xl border border-white/10 flex-1 text-center">
+                <div class="text-xs text-red-400 uppercase tracking-widest mb-1">Errores</div>
+                <div id="final-errors" class="text-6xl tech-font font-bold text-white">0</div>
+            </div>
+        </div>
+
+        <div class="flex flex-col md:flex-row space-y-3 md:space-y-0 md:space-x-4 w-full max-w-md">
+            <button onclick="downloadReport()" class="flex-1 py-3 bg-white text-blue-900 font-bold rounded-xl hover:bg-blue-50 transition shadow-lg flex justify-center items-center">
+                <span class="mr-2">📄</span> Descargar Informe
+            </button>
+            <button onclick="location.reload()" class="flex-1 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-500 transition shadow-lg border border-blue-400">
+                Nueva Misión
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- MASTER DATA REPOSITORY ---
+        const ALL_DATA = {
+            // 1. SOLUCIONES (Original)
+            solutions: {
+                title: "Disoluciones",
+                types: ['Soluto', 'Disolvente', 'Disolución'],
+                l1: {
+                    'Soluto': ['Sal', 'Azúcar', 'Cacao', 'Café', 'Colorante', 'Gas (CO2)'],
+                    'Disolvente': ['Agua', 'Alcohol', 'Acetona', 'Leche', 'Vinagre'],
+                    'Disolución': ['Agua de Mar', 'Aire', 'Acero', 'Bronce', 'Refresco']
+                },
+                l2: {
+                    'Soluto': ['Sacarosa', 'Yodo', 'Nitrato K', 'Sulfato Cu', 'Urea', 'Vitamina C', 'Fluoruro'],
+                    'Disolvente': ['Etanol', 'Metanol', 'Hexano', 'Benceno', 'Aguarrás', 'Cloroformo'],
+                    'Disolución': ['Latón', 'Amalgama', 'Suero', 'Formol', 'Agua Regia', 'Petróleo', 'Gas Natural']
+                },
+                colors: { 'Soluto': {h:0,s:70,l:60}, 'Disolvente': {h:200,s:70,l:60}, 'Disolución': {h:45,s:80,l:60} }
+            },
+            
+            // 2. COMPOSICIÓN (Elementos vs Compuestos)
+            composition: {
+                title: "Elementos y Compuestos",
+                types: ['Elemento', 'Compuesto'],
+                l1: {
+                    'Elemento': ['Hierro (Fe)', 'Oro (Au)', 'Oxígeno (O2)', 'Helio (He)', 'Cobre (Cu)', 'Aluminio'],
+                    'Compuesto': ['Agua (H2O)', 'Sal (NaCl)', 'CO2', 'Amoniaco', 'Metano', 'Óxido']
+                },
+                l2: {
+                    'Elemento': ['Azufre', 'Carbono', 'Neón', 'Mercurio', 'Plata', 'Uranio', 'Litio', 'Silicio', 'Cloro'],
+                    'Compuesto': ['Ácido Sulfúrico', 'Glucosa', 'Etanol', 'Bicarbonato', 'Sosa Cáustica', 'Butano', 'Aspirina', 'Cuarzo']
+                },
+                colors: { 'Elemento': {h:120,s:60,l:50}, 'Compuesto': {h:280,s:60,l:60} } // Green vs Purple
+            },
+
+            // 3. MEZCLAS (Homogéneas vs Heterogéneas)
+            mixtures: {
+                title: "Mezclas",
+                types: ['Homogénea', 'Heterogénea'],
+                l1: {
+                    'Homogénea': ['Aire', 'Agua con Sal', 'Bronce', 'Acero', 'Agua de grifo', 'Colonia'],
+                    'Heterogénea': ['Agua y Aceite', 'Ensalada', 'Granito', 'Arena y Agua', 'Pizza', 'Sopa con fideos']
+                },
+                l2: {
+                    'Homogénea': ['Gasolina', 'Vidrio', 'Latón', 'Vino filtrado', 'Suero Fisiológico', 'Aleación de Titanio'],
+                    'Heterogénea': ['Hormigón', 'Sangre (Micro)', 'Leche (Coloide)', 'Humo', 'Niebla', 'Zumo con pulpa', 'Tierra']
+                },
+                colors: { 'Homogénea': {h:190,s:80,l:60}, 'Heterogénea': {h:30,s:80,l:60} } // Cyan vs Orange
+            }
+        };
+
+        // --- GAME STATE ---
+        let gameState = {
+            playerName: 'Agente Anónimo',
+            missionId: 'solutions', // Default
+            missionTitle: '',
+            active: false,
+            level: 1,
+            score: 0,
+            errors: 0,
+            timeLeft: 120,
+            currentTarget: '',
+            balloons: [],
+            particles: [],
+            cursor: { x: -100, y: -100 },
+            targetHand: { x: -100, y: -100 },
+            isPinching: false,
+            lastSpawnTime: 0,
+            spawnInterval: 2000,
+            difficultyMultiplier: 1,
+            lastFrameTime: 0
+        };
+
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        let canvasWidth, canvasHeight;
+
+        // --- UTILS ---
+        const lerp = (start, end, amt) => (1 - amt) * start + amt * end;
+
+        function resize() {
+            canvasWidth = window.innerWidth;
+            canvasHeight = window.innerHeight;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- MEDIAPIPE ---
+        const videoElement = document.getElementById('video-input');
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        hands.onResults(onResults);
+        
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 640, height: 480
+        });
+
+        function onResults(results) {
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+                const index = lm[8], thumb = lm[4], wrist = lm[0], middle = lm[9];
+                const handSize = Math.hypot((wrist.x - middle.x)*canvasWidth, (wrist.y - middle.y)*canvasHeight);
+                
+                const targetX = (1 - index.x) * canvasWidth;
+                const targetY = index.y * canvasHeight;
+                gameState.targetHand = { x: targetX, y: targetY };
+
+                const thumbX = (1 - thumb.x) * canvasWidth;
+                const thumbY = thumb.y * canvasHeight;
+                const pinchDist = Math.hypot(targetX - thumbX, targetY - thumbY);
+                
+                gameState.isPinching = pinchDist < (handSize * 0.4); 
+            } else {
+                gameState.isPinching = false;
+            }
+
+            if (gameState.active || !document.getElementById('category-screen').classList.contains('hidden')) {
+                gameState.cursor.x = lerp(gameState.cursor.x, gameState.targetHand.x, 0.25);
+                gameState.cursor.y = lerp(gameState.cursor.y, gameState.targetHand.y, 0.25);
+            }
+
+            if (gameState.active) {
+                updateGame();
+                drawGame();
+                if (gameState.isPinching) checkCollisions(gameState.cursor.x, gameState.cursor.y);
+            }
+            
+            drawCursor(gameState.cursor.x, gameState.cursor.y, gameState.isPinching);
+        }
+
+        function drawCursor(x, y, isPinching) {
+            if (x < 0) return;
+            ctx.strokeStyle = isPinching ? '#ef4444' : '#3b82f6';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x - 30, y); ctx.lineTo(x + 30, y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x, y - 30); ctx.lineTo(x, y + 30); ctx.stroke();
+            if (isPinching) {
+                ctx.fillStyle = 'rgba(239, 68, 68, 0.5)';
+                ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        class Balloon {
+            constructor() {
+                // Determine source data
+                let sourceData;
+                let validTypes;
+                
+                if (gameState.missionId === 'master') {
+                    // Master Mode: Pick a random category first
+                    const categories = ['solutions', 'composition', 'mixtures'];
+                    const randomCat = categories[Math.floor(Math.random() * categories.length)];
+                    sourceData = ALL_DATA[randomCat];
+                    validTypes = sourceData.types;
+                } else {
+                    sourceData = ALL_DATA[gameState.missionId];
+                    validTypes = sourceData.types;
+                }
+
+                this.type = validTypes[Math.floor(Math.random() * validTypes.length)];
+                
+                // Get word list based on level
+                const wordList = gameState.level === 1 ? sourceData.l1[this.type] : sourceData.l2[this.type];
+                this.text = wordList[Math.floor(Math.random() * wordList.length)];
+                
+                this.radius = 55 + Math.random() * 20;
+                this.x = Math.random() * (canvasWidth - this.radius * 2) + this.radius;
+                this.y = canvasHeight + this.radius;
+                
+                // Colors
+                if (gameState.level === 1) {
+                    this.hsl = sourceData.colors[this.type];
+                } else {
+                    this.hsl = { h: Math.random() * 360, s: 70, l: 60 };
+                }
+
+                this.speed = (gameState.level === 2 ? 3.0 : 2.0) * gameState.difficultyMultiplier;
+                this.wobbleOffset = Math.random() * 100;
+                this.markedForDeletion = false;
+            }
+
+            update() {
+                this.y -= this.speed;
+                this.x += Math.sin((this.y + this.wobbleOffset) * 0.02) * 1.5;
+                if (this.y < -this.radius * 2) this.markedForDeletion = true;
+            }
+
+            draw() {
+                const { h, s, l } = this.hsl;
+                
+                // Bubble render
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${h}, ${s}%, ${l}%, 0.1)`; ctx.fill();
+                
+                const grad = ctx.createRadialGradient(this.x - this.radius*0.3, this.y - this.radius*0.3, this.radius*0.1, this.x, this.y, this.radius);
+                grad.addColorStop(0, `hsla(${h}, ${s}%, 90%, 0)`);
+                grad.addColorStop(0.8, `hsla(${h}, ${s}%, ${l}%, 0.4)`);
+                grad.addColorStop(1, `hsla(${h}, ${s}%, ${l-20}%, 0.8)`);
+                ctx.fillStyle = grad; ctx.fill();
+
+                ctx.beginPath(); ctx.ellipse(this.x - this.radius*0.4, this.y - this.radius*0.4, this.radius*0.15, this.radius*0.08, -Math.PI/4, 0, Math.PI*2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)'; ctx.fill();
+
+                // Text
+                ctx.fillStyle = '#1e293b';
+                ctx.font = '700 16px Fredoka';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                
+                const textWidth = ctx.measureText(this.text).width;
+                ctx.fillStyle = 'rgba(255,255,255,0.7)';
+                ctx.roundRect(this.x - textWidth/2 - 8, this.y - 14, textWidth + 16, 28, 14);
+                ctx.fill();
+
+                ctx.fillStyle = '#0f172a';
+                ctx.fillText(this.text, this.x, this.y);
+                
+                if (gameState.level === 1) {
+                    ctx.font = '12px Fredoka';
+                    ctx.fillStyle = '#475569';
+                    ctx.fillText(this.type, this.x, this.y + 24);
+                }
+            }
+        }
+
+        class Particle {
+            constructor(x, y, hsl) {
+                this.x = x; this.y = y; this.hsl = hsl;
+                this.size = Math.random() * 6 + 2;
+                this.speedX = (Math.random() - 0.5) * 10;
+                this.speedY = (Math.random() - 0.5) * 10;
+                this.life = 1.0;
+            }
+            update() {
+                this.x += this.speedX; this.y += this.speedY;
+                this.speedY += 0.2; this.life -= 0.02;
+            }
+            draw() {
+                ctx.fillStyle = `hsla(${this.hsl.h}, ${this.hsl.s}%, 50%, ${this.life})`;
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill();
+            }
+        }
+
+        // --- GAME LOGIC ---
+        function updateGame() {
+            const now = Date.now();
+            const dt = (now - gameState.lastFrameTime) / 1000;
+            gameState.lastFrameTime = now;
+
+            if (gameState.timeLeft > 0) {
+                gameState.timeLeft -= dt;
+                updateTimerDisplay();
+                if (gameState.timeLeft <= 0) endGame();
+            }
+
+            if (now - gameState.lastSpawnTime > gameState.spawnInterval) {
+                gameState.balloons.push(new Balloon());
+                gameState.lastSpawnTime = now;
+                if (gameState.spawnInterval > 600) gameState.spawnInterval -= 15;
+            }
+
+            gameState.balloons.forEach(b => b.update());
+            gameState.balloons = gameState.balloons.filter(b => !b.markedForDeletion);
+            gameState.particles.forEach(p => p.update());
+            gameState.particles = gameState.particles.filter(p => p.life > 0);
+        }
+
+        function checkCollisions(x, y) {
+            gameState.balloons.forEach(b => {
+                const dist = Math.hypot(x - b.x, y - b.y);
+                if (dist < b.radius && !b.markedForDeletion) {
+                    b.markedForDeletion = true;
+                    for(let i=0; i<10; i++) gameState.particles.push(new Particle(b.x, b.y, b.hsl));
+                    
+                    if (b.type === gameState.currentTarget) {
+                        gameState.score++;
+                        document.getElementById('score-display').innerText = gameState.score;
+                        document.getElementById('score-display').classList.add('scale-125');
+                        setTimeout(()=>document.getElementById('score-display').classList.remove('scale-125'), 100);
+                    } else {
+                        gameState.errors++;
+                        document.getElementById('errors-display').innerText = gameState.errors;
+                    }
+                    if (Math.random() > 0.75) changeTarget();
+                }
+            });
+        }
+
+        function changeTarget() {
+            let possibleTypes;
+            
+            if (gameState.missionId === 'master') {
+                // Master Mode can target ANY type from ALL categories
+                possibleTypes = [
+                    ...ALL_DATA.solutions.types,
+                    ...ALL_DATA.composition.types,
+                    ...ALL_DATA.mixtures.types
+                ];
+                // Remove duplicates if any (though types are distinct in current data)
+                possibleTypes = [...new Set(possibleTypes)];
+            } else {
+                possibleTypes = ALL_DATA[gameState.missionId].types;
+            }
+            
+            gameState.currentTarget = possibleTypes[Math.floor(Math.random() * possibleTypes.length)];
+            
+            const el = document.getElementById('target-display');
+            el.innerText = gameState.currentTarget.toUpperCase();
+            
+            const panel = document.getElementById('objective-panel');
+            panel.classList.add('bg-yellow-100', 'scale-105');
+            setTimeout(() => panel.classList.remove('bg-yellow-100', 'scale-105'), 300);
+        }
+
+        function updateTimerDisplay() {
+            const m = Math.floor(gameState.timeLeft / 60);
+            const s = Math.floor(gameState.timeLeft % 60);
+            document.getElementById('timer-display').innerText = 
+                `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+        }
+
+        function drawGame() {
+            gameState.balloons.forEach(b => b.draw());
+            gameState.particles.forEach(p => p.draw());
+        }
+
+        // --- FLOW CONTROL ---
+        
+        function init() {
+            camera.start().then(() => {
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('login-screen').classList.remove('hidden');
+                document.getElementById('player-name').focus();
+            }).catch(e => alert("Error de cámara: " + e));
+        }
+
+        window.goToCategorySelect = function() {
+            const nameInput = document.getElementById('player-name').value.trim();
+            if (!nameInput) { alert("Agente, identifíquese."); return; }
+            
+            gameState.playerName = nameInput;
+            document.getElementById('display-player-name-cat').innerText = gameState.playerName;
+            
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('category-screen').classList.remove('hidden');
+        }
+
+        window.selectCategory = function(catId) {
+            gameState.missionId = catId;
+            
+            // Set Title based on selection
+            if(catId === 'master') gameState.missionTitle = "MODO MAESTRO (Todo Mezclado)";
+            else gameState.missionTitle = ALL_DATA[catId].title;
+            
+            document.getElementById('selected-mission-title').innerText = gameState.missionTitle;
+            
+            document.getElementById('category-screen').classList.add('hidden');
+            document.getElementById('level-screen').classList.remove('hidden');
+        }
+
+        window.backToCategories = function() {
+            document.getElementById('level-screen').classList.add('hidden');
+            document.getElementById('category-screen').classList.remove('hidden');
+        }
+
+        window.startGame = function(lvl) {
+            gameState.level = lvl;
+            gameState.active = true;
+            gameState.score = 0;
+            gameState.errors = 0;
+            gameState.timeLeft = 120;
+            gameState.balloons = [];
+            gameState.spawnInterval = 2000;
+            gameState.lastFrameTime = Date.now();
+            gameState.lastSpawnTime = Date.now();
+
+            document.getElementById('level-screen').classList.add('hidden');
+            document.getElementById('game-ui').classList.remove('hidden');
+            changeTarget();
+        }
+
+        function endGame() {
+            gameState.active = false;
+            document.getElementById('game-ui').classList.add('hidden');
+            document.getElementById('game-over-screen').classList.remove('hidden');
+            document.getElementById('final-score').innerText = gameState.score;
+            document.getElementById('final-errors').innerText = gameState.errors;
+            document.getElementById('game-over-subtitle').innerText = `Misión: ${gameState.missionTitle}`;
+        }
+
+        // --- PDF GENERATION ---
+        window.downloadReport = function() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Branding
+            doc.setFillColor(37, 99, 235);
+            doc.rect(0, 0, 210, 40, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(24);
+            doc.setFont("helvetica", "bold");
+            doc.text("CSI FLORS: INFORME TÉCNICO", 105, 25, null, null, "center");
+
+            // Info
+            doc.setTextColor(0, 0, 0);
+            doc.setFontSize(12);
+            doc.setFont("helvetica", "normal");
+            
+            const date = new Date().toLocaleDateString('es-ES');
+            
+            doc.text(`Agente: ${gameState.playerName}`, 20, 60);
+            doc.text(`Fecha: ${date}`, 20, 70);
+            doc.text(`Misión: ${gameState.missionTitle}`, 20, 80);
+            doc.text(`Nivel: ${gameState.level === 1 ? 'Aprendiz (Apoyo Visual)' : 'Experto (Sin Ayudas)'}`, 20, 90);
+
+            // Stats
+            doc.setDrawColor(200);
+            doc.setFillColor(245);
+            doc.roundedRect(20, 105, 170, 50, 3, 3, 'FD');
+
+            doc.setFontSize(16);
+            doc.setFont("helvetica", "bold");
+            doc.text("RESULTADOS", 105, 120, null, null, "center");
+
+            doc.setTextColor(0, 128, 0);
+            doc.text(`ACIERTOS: ${gameState.score}`, 40, 135);
+            doc.setTextColor(200, 0, 0);
+            doc.text(`ERRORES: ${gameState.errors}`, 130, 135);
+            
+            // Evaluation
+            doc.setTextColor(50, 50, 50);
+            let evaluation = "";
+            let grade = "";
+            const totalAttempts = gameState.score + gameState.errors;
+            const accuracy = totalAttempts > 0 ? (gameState.score / totalAttempts) * 100 : 0;
+
+            if (accuracy > 80 && gameState.score > 15) {
+                evaluation = "Excelente capacidad de análisis. El agente distingue perfectamente los componentes de la materia.";
+                grade = "CSI MASTER";
+            } else if (accuracy > 50) {
+                evaluation = "Buen desempeño. Se recomienda reforzar algunos conceptos teóricos para mejorar la precisión.";
+                grade = "AGENTE CUALIFICADO";
+            } else {
+                evaluation = "Se requieren sesiones de refuerzo en el laboratorio. Atención a la teoría básica.";
+                grade = "EN FORMACIÓN";
+            }
+
+            doc.setFont("helvetica", "italic");
+            doc.setFontSize(12);
+            doc.text(evaluation, 20, 175, { maxWidth: 170 });
+            
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(14);
+            doc.text(`RANGO FINAL: ${grade}`, 20, 200);
+
+            doc.setFontSize(10);
+            doc.setTextColor(150);
+            doc.text("Fundación Flors - Departamento de Ciencias", 105, 280, null, null, "center");
+
+            doc.save(`Informe_${gameState.missionId}_${gameState.playerName.replace(/\s+/g, '_')}.pdf`);
+        }
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
